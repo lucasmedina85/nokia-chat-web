@@ -3,25 +3,48 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Chat Seguro Nokia</title>
+  <title> Secure Chat</title>
   <style>
     body { font-family: monospace; background: #000; color: #0f0; margin: 10px; }
-    #chat { border: 1px solid #0f0; height: 200px; overflow-y: scroll; padding: 5px; margin-bottom: 8px; }
-    input, button { background: #111; color: #0f0; border: 1px solid #0f0; padding: 6px; width: 95%; margin-bottom: 6px; font-family: monospace; }
-    .msg { margin: 3px 0; border-bottom: 1px dashed #333; }
+    
+    /* Contenedor de Ingreso de Datos */
+    #sec-login { border: 1px solid #0f0; padding: 15px; margin-top: 15px; }
+    
+    /* Contenedor de Chat (Oculto por defecto) */
+    #sec-chat { display: none; }
+    
+    #chat { border: 1px solid #0f0; height: 220px; overflow-y: scroll; padding: 5px; margin-bottom: 8px; background: #050505; }
+    input, button { background: #111; color: #0f0; border: 1px solid #0f0; padding: 8px; width: 95%; margin-bottom: 6px; font-family: monospace; box-sizing: border-box; }
+    button { cursor: pointer; font-weight: bold; background: #030; }
+    .msg { margin: 4px 0; border-bottom: 1px dashed #222; word-wrap: break-word; }
   </style>
 </head>
 <body>
 
-  <h3>[ Nokia Secure Chat ]</h3>
+  <h3>[ Chat Basico ]</h3>
   <div id="room-info"></div>
-  <div id="chat"></div>
 
-  <input type="text" id="clave" placeholder="Clave secreta">
-  <input type="text" id="texto" placeholder="Mensaje...">
-  <button onclick="enviar()">Enviar</button>
+  <!-- PANTALLA 1: INGRESO DE NICK Y CLAVE -->
+  <div id="sec-login">
+    <p><b>Configuración de Ingreso:</b></p>
+    <input type="text" id="nick" placeholder="Tu Apodo / Nick...">
+    <input type="password" id="clave" placeholder="Clave Secreta...">
+    <button onclick="entrarAlChat()">Entrar al Chat</button>
+  </div>
+
+  <!-- PANTALLA 2: INTERFAZ DE CHAT -->
+  <div id="sec-chat">
+    <div id="chat"></div>
+    <input type="text" id="texto" placeholder="Escribí un mensaje...">
+    <button onclick="enviar()">Enviar</button>
+  </div>
 
   <script>
+    let claveSecreta = "";
+    let miNick = "Anónimo";
+    let socket = null;
+
+    // 1. Obtener ID de sala desde la URL o crear una
     const urlParams = new URLSearchParams(window.location.search);
     let sala = urlParams.get('sala');
     
@@ -32,27 +55,56 @@
 
     document.getElementById('room-info').innerHTML = '<p>Sala ID: <b>' + sala + '</b></p>';
 
-    // REEMPLAZÁ ESTA URL CON TU SERVIDOR DE RENDER (con wss://)
-    const WS_URL = 'wss://nokia-chat-backend.onrender.com'; //https://nokia-chat-backend.onrender.com
-    const socket = new WebSocket(WS_URL);
+    // 2. Función para validar nick, clave y pasar al chat
+    function entrarAlChat() {
+      const inputNick = document.getElementById('nick').value.trim();
+      const inputClave = document.getElementById('clave').value.trim();
 
-    socket.onopen = () => {
-      socket.send(JSON.stringify({ type: 'join', room: sala }));
-    };
+      if (!inputNick) {
+        alert('Por favor ingresá un apodo / nick.');
+        return;
+      }
 
-    socket.onmessage = (event) => {
-      const msgData = JSON.parse(event.data);
-      const clave = document.getElementById('clave').value;
-      
-      if (!clave) {
-        mostrarTexto('[Mensaje cifrado recibido]');
+      if (!inputClave) {
+        alert('Por favor ingresá la clave secreta.');
         return;
       }
       
-      const desencriptado = cifrarDesencriptar(msgData.data, clave);
-      mostrarTexto('Otro: ' + desencriptado);
-    };
+      miNick = inputNick;
+      claveSecreta = inputClave;
 
+      // Ocultar pantalla de login y mostrar chat
+      document.getElementById('sec-login').style.display = 'none';
+      document.getElementById('sec-chat').style.display = 'block';
+
+      // Conectar WebSocket
+      iniciarConexion();
+    }
+
+    // 3. Inicializar conexión WebSocket
+    function iniciarConexion() {
+      // Reemplazar según tu servidor:
+      // - Producción (Render): 'wss://nokia-chat-backend.onrender.com'
+      // - Local WiFi: 'ws://192.168.1.XX:8080'
+      const WS_URL = 'wss://nokia-chat-backend.onrender.com';
+      
+      socket = new WebSocket(WS_URL);
+
+      socket.onopen = () => {
+        socket.send(JSON.stringify({ type: 'join', room: sala }));
+        mostrarTexto('<i>[ Conectado como "' + miNick + '" ]</i>');
+      };
+
+      socket.onmessage = (event) => {
+        const msgData = JSON.parse(event.data);
+        
+        // Desencriptar el paquete completo que incluye [Hora] Nick: Mensaje
+        const desofuscado = cifrarDesencriptar(msgData.data, claveSecreta);
+        mostrarTexto(desofuscado);
+      };
+    }
+
+    // 4. Algoritmo de cifrado/desencriptado (XOR)
     function cifrarDesencriptar(str, key) {
       let output = '';
       for (let i = 0; i < str.length; i++) {
@@ -62,19 +114,27 @@
       return output;
     }
 
+    // 5. Enviar mensaje con hora y nick adjuntos
     function enviar() {
       const txt = document.getElementById('texto').value;
-      const clave = document.getElementById('clave').value;
 
-      if (!txt || !clave) {
-        alert('Ingresá mensaje y clave secreta');
-        return;
-      }
+      if (!txt.trim()) return;
 
-      const cifrado = cifrarDesencriptar(txt, clave);
+      // Obtener hora local en formato [HH:MM]
+      const ahora = new Date();
+      const hrs = String(ahora.getHours()).padStart(2, '0');
+      const mins = String(ahora.getMinutes()).padStart(2, '0');
+      const timestamp = '[' + hrs + ':' + mins + '] ';
+
+      // Formatear payload completo: [14:30] Lucas: Hola!
+      const paqueteCompleto = timestamp + miNick + ': ' + txt;
+
+      // Cifrar y enviar
+      const cifrado = cifrarDesencriptar(paqueteCompleto, claveSecreta);
       socket.send(JSON.stringify({ type: 'msg', data: cifrado }));
 
-      mostrarTexto('Yo: ' + txt);
+      // Mostrar localmente
+      mostrarTexto(paqueteCompleto);
       document.getElementById('texto').value = '';
     }
 
