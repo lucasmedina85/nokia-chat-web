@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chat Seguro Nokia</title>
+  <style>
+    body { font-family: monospace; background: #000; color: #0f0; margin: 10px; }
+    #chat { border: 1px solid #0f0; height: 200px; overflow-y: scroll; padding: 5px; margin-bottom: 8px; }
+    input, button { background: #111; color: #0f0; border: 1px solid #0f0; padding: 6px; width: 95%; margin-bottom: 6px; font-family: monospace; }
+    .msg { margin: 3px 0; border-bottom: 1px dashed #333; }
+  </style>
+</head>
+<body>
+
+  <h3>[ Nokia Secure Chat ]</h3>
+  <div id="room-info"></div>
+  <div id="chat"></div>
+
+  <input type="text" id="clave" placeholder="Clave secreta">
+  <input type="text" id="texto" placeholder="Mensaje...">
+  <button onclick="enviar()">Enviar</button>
+
+  <script>
+    const urlParams = new URLSearchParams(window.location.search);
+    let sala = urlParams.get('sala');
+    
+    if (!sala) {
+      sala = Math.random().toString(36).substring(2, 8);
+      window.history.replaceState({}, '', '?sala=' + sala);
+    }
+
+    document.getElementById('room-info').innerHTML = '<p>Sala ID: <b>' + sala + '</b></p>';
+
+    // REEMPLAZÁ ESTA URL CON TU SERVIDOR DE RENDER (con wss://)
+    const WS_URL = 'wss://nokia-chat-backend.onrender.com'; //https://nokia-chat-backend.onrender.com
+    const socket = new WebSocket(WS_URL);
+
+    socket.onopen = () => {
+      socket.send(JSON.stringify({ type: 'join', room: sala }));
+    };
+
+    socket.onmessage = (event) => {
+      const msgData = JSON.parse(event.data);
+      const clave = document.getElementById('clave').value;
+      
+      if (!clave) {
+        mostrarTexto('[Mensaje cifrado recibido]');
+        return;
+      }
+      
+      const desencriptado = cifrarDesencriptar(msgData.data, clave);
+      mostrarTexto('Otro: ' + desencriptado);
+    };
+
+    function cifrarDesencriptar(str, key) {
+      let output = '';
+      for (let i = 0; i < str.length; i++) {
+        const charCode = str.charCodeAt(i) ^ key.charCodeAt(i % key.length);
+        output += String.fromCharCode(charCode);
+      }
+      return output;
+    }
+
+    function enviar() {
+      const txt = document.getElementById('texto').value;
+      const clave = document.getElementById('clave').value;
+
+      if (!txt || !clave) {
+        alert('Ingresá mensaje y clave secreta');
+        return;
+      }
+
+      const cifrado = cifrarDesencriptar(txt, clave);
+      socket.send(JSON.stringify({ type: 'msg', data: cifrado }));
+
+      mostrarTexto('Yo: ' + txt);
+      document.getElementById('texto').value = '';
+    }
+
+    function mostrarTexto(m) {
+      const box = document.getElementById('chat');
+      box.innerHTML += '<div class="msg">' + m + '</div>';
+      box.scrollTop = box.scrollHeight;
+    }
+  </script>
+</body>
+</html>
